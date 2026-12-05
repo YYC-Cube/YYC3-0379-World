@@ -30,3 +30,13 @@ groups:
         annotations:
           summary: '包厢饱和(OPEN ≥ 总数 90% 持续 10 分钟)'
           description: '当前 {{ $value }} 场/总 {{ printf "%.0f" (query "lm_rooms_total") }}。营业高峰提示,建议增开清扫排班。'
+
+      # 漏网 Promise 拒绝激增(2026-12-04 进程守卫观测化:10 分钟增量 >3 = 健壮性回退信号)
+      - alert: LeisureUnhandledRejection
+        expr: increase(lm_unhandled_total[10m]) > 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'LeisureAPI 漏网 Promise 拒绝激增(10m 增量 >3)'
+          description: 'unhandledRejection 增量 {{ $value }}——进程守卫已记录续跑,查 prod-*.log「process」前缀定位漏网点。'

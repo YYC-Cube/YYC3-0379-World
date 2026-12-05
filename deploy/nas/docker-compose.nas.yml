@@ -16,7 +16,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${DB_NAME:-yyc3_gpt}
     volumes:
-      - ./postgres/pgdata:/var/lib/postgresql/data
+      # 2026-12-05 卷锚定根治：--project-directory 语义使相对卷解析到仓库根空目录
+      # （12-05 事故：空簇初始化），改绝对路径锚定 deploy/nas/ 既有数据
+      - /Volume3/docker/yyc3-0379-world/deploy/nas/postgres/pgdata:/var/lib/postgresql/data
     # 宿主 5432 仅系统 PG13(127.0.0.1，勿动勿连)；PG14 已退役 2026-09-27。
     # 宿主可用库：kb 主库 :5434(yyc3_kb 可写) / 家族备库 :5433(只读镜像)。
     # 本栈 PG15 走容器网络内 5432（Gateway 服务名直连，不经宿主端口）
@@ -32,9 +34,10 @@ services:
   redis:
     image: redis:7-alpine
     container_name: yyc3-redis
-    command: redis-server --requirepass ${REDIS_PASSWORD}
+    # 免密化：容器内网隔离即安全边界（musai-redis 同款处置 2026-11-17）
     volumes:
-      - ./redis:/data
+      # 2026-12-05 卷锚定根治：同 postgres（防 --project-directory 语义漂移）
+      - /Volume3/docker/yyc3-0379-world/deploy/nas/redis:/data
     # 宿主 6379 被 TOS Redis 占用，Redis 走容器网络内 6379（Gateway 服务名直连）
     restart: unless-stopped
     networks:
