@@ -67,14 +67,16 @@ COPY --from=builder --chown=1000:1000 /root/.local /home/appuser/.local
 # 更新 PATH
 ENV PATH=/home/appuser/.local/bin:$PATH
 
-# 复制应用代码（core/api 映射为 app 包，与生产运行布局一致）
-COPY core/api/ /app/app/
-# AI Family Agent 独立包（PYTHONPATH=/app 使 core.agents 可导入；Phase 1 适配点 A1/A2）
-COPY core/agents/ /app/core/agents/
+# 创建非 root 用户（先建用户，COPY --chown 引用 uid）
+# 2026-12-05 修复：RUN chown -R /app 自 11-17 起全部失败（TOS 构建器 chown(2) 受限，
+# 判例 COMPOSE_FAIL f3c1b520/11d281a8 三连）——改 COPY --chown 由 daemon 解包期定属主，
+# 绕开构建容器内 chown 系统调用；行为等价（app+agents 属 uid 1000）
+RUN useradd -m -u 1000 appuser
 
-# 创建非 root 用户
-RUN useradd -m -u 1000 appuser && \
-    chown -R appuser:appuser /app
+# 复制应用代码（core/api 映射为 app 包，与生产运行布局一致；--chown 同步定属主）
+COPY --chown=1000:1000 core/api/ /app/app/
+# AI Family Agent 独立包（PYTHONPATH=/app 使 core.agents 可导入；Phase 1 适配点 A1/A2）
+COPY --chown=1000:1000 core/agents/ /app/core/agents/
 
 # 切换到非 root 用户
 USER appuser
