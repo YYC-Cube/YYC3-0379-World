@@ -367,8 +367,6 @@ async def chat_completion(req: CompletionRequest, request: Request):
             _record_spend_error(
                 vk,
                 req.model,
-                vk,
-                req.model,
                 "gateway",
                 (time.time() - start_time) * 1000,
                 "vk_model_not_allowed",
@@ -387,8 +385,6 @@ async def chat_completion(req: CompletionRequest, request: Request):
             _record_spend_error(
                 vk,
                 req.model,
-                vk,
-                req.model,
                 "gateway",
                 (time.time() - start_time) * 1000,
                 "vk_budget_exceeded",
@@ -405,8 +401,6 @@ async def chat_completion(req: CompletionRequest, request: Request):
         if not await vk_manager.check_tpm(vk):  # TPM 滑窗限流（Redis 分钟窗口）
             metrics_manager.decrement_active_requests()
             _record_spend_error(
-                vk,
-                req.model,
                 vk,
                 req.model,
                 "gateway",
@@ -585,8 +579,6 @@ async def _handle_sync(req, backend, backend_name, backend_type, start_time, vk=
                     },
                 )
                 _record_spend_error(
-                    vk,
-                    req.model,
                     vk,
                     req.model,
                     backend_type,
@@ -837,8 +829,6 @@ async def _handle_stream(req, backend, backend_name, backend_type, start_time, v
         except Exception as e:
             logger.error(f"Stream error: {e}")
             _record_spend_error(
-                vk,
-                req.model,
                 vk,
                 req.model,
                 backend_type,

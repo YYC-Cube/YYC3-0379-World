@@ -30,6 +30,11 @@ language: zh-CN
 
 ## [Unreleased] - 待发布
 
+### 修复 (Fixed) — 2026-12-05 vk 治理拒绝裸 500（vk 签发链实测附带活捉）
+
+- 🐛 **P0** `_record_spend_error` 调用点签名错配（961e06f 生而带病：定义 5 参，vk 三闸门/upstream_error/stream_error 共 5 处传 7 参多出一对 `vk, req.model`）→ 所有 vk 治理性拒绝（白名单 403 / 预算 402 / TPM 429）与上游/流式错误一律 `TypeError` → 裸 500，客户端拿不到语义化错误码；现统一为 5 参规范（AST 校验 7 处调用全对齐）
+- ✅ 守卫：`test_record_spend_error_call_arity_consistency`（AST 级调用点/定义签名同构，对修复前版本反演精确标记 5 处错配）+ `test_vk_whitelist_reject_returns_403_not_500`（HTTP 层锁死 vk 白名单拒绝的 403 `model_not_allowed` 语义，旧代码红/新代码绿）；admin_rbac 集成层 10/10、chat_spend_error 4/4
+
 ### 修复 (Fixed) — 2026-10-11 深度审计实况闭环轮（报告：docs/0379-world-执行记录/21-深度审核与实况测试报告.md）
 
 - 🐛 **P0** `canary_get` Redis 裸调无容错：Redis 不可达时聊天主路径全量 500 → 失败回退「无灰度直连 baseline」+ 5s 负缓存防重试风暴；`canary_report_failure` 信号路径故障容忍（不再二次抛异常掩盖原始错误）

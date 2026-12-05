@@ -64,6 +64,8 @@ pytestmark = pytest.mark.integration
 
 _BIZ_KEY = "biz-key-1"
 _ADMIN_KEY = "admin-key-1"
+# pytest 专用占位（authenticate 已打桩，不校验真实值；对齐 conftest 静态占位纪律）
+_VK_STUB_KEY = "vk-gate-stub-key-pytest-only"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -162,6 +164,28 @@ def test_inference_accepts_business_key(client):
     """业务 Key 推理面照常放行（RBAC 不误伤）"""
     r = client.post("/v1/chat/completions", json=_chat_body(), headers={"X-API-Key": _BIZ_KEY})
     assert r.status_code == 200, r.text
+
+
+def test_vk_whitelist_reject_returns_403_not_500(client, monkeypatch):
+    """vk 白名单外模型 → 语义化 403 model_not_allowed（判例 2026-12-05 生产 500）
+
+    961e06f 起 vk 三闸门的 _record_spend_error 传 7 参（定义 5 参）→ TypeError →
+    裸 500；本用例从 HTTP 层锁死治理性拒绝的语义化错误码，防止回归。
+    """
+    from app.services import virtual_key_manager as vkm
+
+    async def _fake_auth(api_key):
+        return {"id": "vk-gate-test-1", "model_whitelist": ["model-a-*"]}
+
+    monkeypatch.setattr(vkm.vk_manager, "authenticate", _fake_auth)
+    r = client.post(
+        "/v1/chat/completions",
+        json=_chat_body(),
+        headers={"X-API-Key": _VK_STUB_KEY},
+    )
+    assert r.status_code == 403, r.text
+    body = r.json()
+    assert body["detail"]["error"]["type"] == "model_not_allowed"
 
 
 # ── ② provider 运维面 ────────────────────────────────────────
