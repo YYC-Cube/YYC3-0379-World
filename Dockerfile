@@ -73,6 +73,10 @@ ENV PATH=/home/appuser/.local/bin:$PATH
 # 绕开构建容器内 chown 系统调用；行为等价（app+agents 属 uid 1000）
 RUN useradd -m -u 1000 appuser
 
+# 2026-12-05 修复②：/app 不再整体 chown → appuser 无法在 CWD(/app) 建 logs/（崩溃环）
+# 日志目录改指 appuser 家目录（useradd -m 天然可写）；logger 侧 LOG_DIR 环境变量支持
+ENV LOG_DIR=/home/appuser/logs
+
 # 复制应用代码（core/api 映射为 app 包，与生产运行布局一致；--chown 同步定属主）
 COPY --chown=1000:1000 core/api/ /app/app/
 # AI Family Agent 独立包（PYTHONPATH=/app 使 core.agents 可导入；Phase 1 适配点 A1/A2）

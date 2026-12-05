@@ -22,6 +22,7 @@
 
 import json
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
@@ -34,10 +35,14 @@ class StructuredLogger:
     def __init__(
         self,
         name: str,
-        log_dir: str = "logs",
+        # LOG_DIR 环境变量覆盖（2026-12-05）：容器内 /app 归 root，appuser 无法在
+        # CWD 下建 logs/ 崩溃环——ENV LOG_DIR=/home/appuser/logs 指向可写家目录；
+        # 未设时保持相对 "logs" 行为不变（开发/NAS 裸跑兼容）
+        log_dir: str = None,
         max_bytes: int = 10 * 1024 * 1024,
         backup_count: int = 5,
     ):
+        log_dir = log_dir or os.environ.get("LOG_DIR", "logs")
         self.name = name
         self.logger = logging.getLogger(name)
         self.logger.setLevel(logging.INFO)
