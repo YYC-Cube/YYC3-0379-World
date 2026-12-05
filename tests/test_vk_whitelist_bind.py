@@ -130,3 +130,36 @@ def test_flush_batch_updates_vk_spent_usd(monkeypatch):
     assert updates, "flush 必须含 spent_usd 增量 UPDATE"
     upd_params = next(p for s, p in stmts if "UPDATE virtual_keys" in s)
     assert upd_params == {"cost": 0.002, "kid": "kid-1"}
+
+
+def test_invalidate_broadcast_three_levels(monkeypatch):
+    """三级失效(2026-12-05): 本进程内存 + Redis 条目 + pub/sub 广播——
+    判例: 面板吊销后 Bearer 仍 200(uvicorn --workers 4 各持内存缓存)。"""
+    vkm.vk_manager._mem_cache["h1"] = {"id": "x"}
+    calls = []
+
+    class _FakeRedis:
+        async def delete(self, k):
+            calls.append(("delete", k))
+
+        async def publish(self, ch, msg):
+            calls.append(("publish", ch, msg))
+
+    monkeypatch.setattr(vkm, "redis_client", _FakeRedis())
+    asyncio.run(vkm._invalidate_vk_cache("h1"))
+    assert "h1" not in vkm.vk_manager._mem_cache
+    assert ("delete", "yyc3:vk:h1") in calls
+    assert ("publish", "yyc3:vk:invalidate", "h1") in calls
+
+
+def test_invalidate_redis_down_degrades(monkeypatch):
+    """Redis 不可达: 静默退化不抛(内存层仍已失效)——兜底为各 worker 300s TTL"""
+    vkm.vk_manager._mem_cache["h2"] = {"id": "y"}
+
+    class _BrokenRedis:
+        async def delete(self, k):
+            raise ConnectionError("down")
+
+    monkeypatch.setattr(vkm, "redis_client", _BrokenRedis())
+    asyncio.run(vkm._invalidate_vk_cache("h2"))   # 不抛
+    assert "h2" not in vkm.vk_manager._mem_cache

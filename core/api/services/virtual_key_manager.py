@@ -36,6 +36,21 @@ SPEND_QUEUE_KEY = "yyc3:spend:queue"
 SPEND_BATCH_SIZE = 100
 SPEND_FLUSH_INTERVAL = 5.0
 VK_KEY_PREFIX = "yyc3:vk:"
+# 多 worker 失效广播（2026-12-05）：uvicorn --workers 4 各持独立 _mem_cache，
+# 吊销/停用/改预算只失效处理该请求的 worker → 其余 worker 最长 300s 继续放行
+# （判例: 面板吊销后 Bearer 仍 200）。变异后 publish key_hash，各 worker 订阅即剔。
+VK_INVALIDATE_CHANNEL = "yyc3:vk:invalidate"
+
+
+async def _invalidate_vk_cache(key_hash: str) -> None:
+    """三级失效：本进程内存 + Redis 条目 + pub/sub 广播其余 worker。
+    Redis 不可达时静默退化——兜底仍是各 worker 的 300s TTL（不放大故障）。"""
+    vk_manager._mem_cache.pop(key_hash, None)
+    try:
+        await redis_client.delete(VK_KEY_PREFIX + key_hash)
+        await redis_client.publish(VK_INVALIDATE_CHANNEL, key_hash)
+    except Exception:
+        pass
 
 
 class VirtualKeyManager:
@@ -45,6 +60,7 @@ class VirtualKeyManager:
         # 内存层：{key_hash: vk_record}，TTL 靠时间戳懒淘汰
         self._mem_cache: Dict[str, Dict[str, Any]] = {}
         self._ledger_task: Optional[asyncio.Task] = None
+        self._invalidation_task: Optional[asyncio.Task] = None
 
     # ── ① 校验链：内存 → Redis → PG ────────────────────────
 
@@ -185,15 +201,37 @@ class VirtualKeyManager:
             logger.warning(f"spend 入队失败（丢弃本次计量，不影响响应）: {e}")
 
     async def start_ledger(self) -> None:
-        """startup 挂载后台批量落库协程"""
+        """startup 挂载后台批量落库协程 + 跨 worker 失效广播监听"""
         if self._ledger_task is None or self._ledger_task.done():
             self._ledger_task = asyncio.create_task(self._ledger_loop())
             logger.info("虚拟密钥记账管道已启动（批量落库 spend_logs）")
+        if self._invalidation_task is None or self._invalidation_task.done():
+            self._invalidation_task = asyncio.create_task(self._invalidation_loop())
+            logger.info("虚拟密钥失效广播监听已启动（channel=%s）", VK_INVALIDATE_CHANNEL)
 
     async def stop_ledger(self) -> None:
         if self._ledger_task is not None:
             self._ledger_task.cancel()
             self._ledger_task = None
+        if self._invalidation_task is not None:
+            self._invalidation_task.cancel()
+            self._invalidation_task = None
+
+    async def _invalidation_loop(self) -> None:
+        """订阅失效广播：收到 key_hash 即剔本进程内存缓存（断线 5s 重连）。"""
+        while True:
+            try:
+                pubsub = redis_client.pubsub(ignore_subscribe_messages=True)
+                await pubsub.subscribe(VK_INVALIDATE_CHANNEL)
+                async for msg in pubsub.listen():
+                    data = msg.get("data")
+                    if isinstance(data, str) and data:
+                        self._mem_cache.pop(data, None)
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                logger.warning(f"vk 失效广播监听异常（5s 后重连）: {e}")
+                await asyncio.sleep(5)
 
     async def ensure_tables(self) -> None:
         """sqlite 本地模式（DATABASE_URL=sqlite+aiosqlite）自建表；PG 模式跳过（由 003 SQL 迁移管）"""
@@ -461,11 +499,7 @@ async def vk_update_status(key_id: str, status: str) -> bool:
                 )
             ).scalar()
         if row:
-            vk_manager._mem_cache.pop(row, None)
-            try:
-                await redis_client.delete(VK_KEY_PREFIX + row)
-            except Exception:
-                pass
+            await _invalidate_vk_cache(row)
     return changed
 
 
@@ -511,11 +545,7 @@ async def vk_update_fields(
                 )
             ).scalar()
         if row:
-            vk_manager._mem_cache.pop(row, None)
-            try:
-                await redis_client.delete(VK_KEY_PREFIX + row)
-            except Exception:
-                pass
+            await _invalidate_vk_cache(row)
     return changed
 
 
@@ -535,11 +565,7 @@ async def vk_delete(key_id: str) -> bool:
             return False
         await session.execute(text("DELETE FROM virtual_keys WHERE id = :id"), {"id": key_id})
         await session.commit()
-    vk_manager._mem_cache.pop(row, None)
-    try:
-        await redis_client.delete(VK_KEY_PREFIX + row)
-    except Exception:
-        pass
+    await _invalidate_vk_cache(row)
     return True
 
 
