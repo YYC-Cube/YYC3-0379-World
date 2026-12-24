@@ -4,6 +4,17 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  form-data: ^4.0.4
+  tmp: ^0.2.3
+  qs: ^6.14.0
+  uuid: ^11.1.1
+  js-yaml: ^4.3.2
+  fast-uri: ^3.0.0
+  brace-expansion: ^2.0.3
+  '@babel/core': ^7.26.0
+  '@babel/plugin-transform-modules-systemjs': ^7.26.0
+
 importers:
 
   .:
@@ -12,7 +23,7 @@ importers:
         specifier: ^1.66.1
         version: 1.66.1
       '@types/node':
-        specifier: ^26.6.12
+        specifier: ^26.6.2
         version: 26.6.12
       typescript:
         specifier: ^7.1.2
